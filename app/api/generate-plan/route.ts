@@ -1,0 +1,306 @@
+import { NextRequest, NextResponse } from 'next/server';
+import OpenAI from 'openai';
+import { 
+  NODE_TYPES,
+  type NodeData,
+  type NodeType,
+} from '@/app/components/nodes';
+import type { Node, Edge } from '@xyflow/react';
+
+// Layout constants for proper node spacing
+const NODE_WIDTH = 320; // Approximate width of nodes
+const NODE_HEIGHT = 200; // Approximate height of nodes
+const HORIZONTAL_SPACING = 400; // Horizontal spacing between nodes
+const VERTICAL_SPACING = 250; // Vertical spacing between nodes
+const START_X = 100; // Starting X position
+const START_Y = 100; // Starting Y position
+
+// Helper function to calculate node positions for a workflow
+const calculateNodePositions = (nodes: Node[], edges: Edge[]): { [nodeId: string]: { x: number; y: number } } => {
+  const positions: { [nodeId: string]: { x: number; y: number } } = {};
+  
+  // For now, let's use a simple horizontal layout for all nodes
+  // This ensures no overlapping and clear spacing
+  nodes.forEach((node, index) => {
+    positions[node.id] = {
+      x: START_X + (index * HORIZONTAL_SPACING),
+      y: START_Y
+    };
+  });
+  
+  return positions;
+};
+
+// Request body type
+type RequestBody = {
+  taskDescription: string;
+};
+
+// Response type
+type SuccessResponse = {
+  nodes: Node<NodeData>[];
+  edges: Edge[];
+};
+
+type ErrorResponse = {
+  error: string;
+};
+
+export async function POST(request: NextRequest): Promise<NextResponse<SuccessResponse | ErrorResponse>> {
+  try {
+    // 1. Request Validation
+    const contentType = request.headers.get('content-type');
+    if (!contentType || !contentType.includes('application/json')) {
+      return NextResponse.json(
+        { error: 'Content-Type must be application/json' },
+        { status: 415 }
+      );
+    }
+
+    let body: RequestBody;
+    try {
+      body = await request.json();
+    } catch (error) {
+      return NextResponse.json(
+        { error: 'Invalid JSON in request body' },
+        { status: 400 }
+      );
+    }
+
+    const { taskDescription } = body;
+    if (!taskDescription || typeof taskDescription !== 'string' || taskDescription.trim().length === 0) {
+      return NextResponse.json(
+        { error: 'Task description is required and must be a non-empty string' },
+        { status: 422 }
+      );
+    }
+
+    // 2. Environment Variable Check
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: 'OpenAI API key not configured. Please add OPENAI_API_KEY to .env.local' },
+        { status: 500 }
+      );
+    }
+
+    // 3. OpenAI Client Initialization
+    const openai = new OpenAI({ apiKey });
+
+    // 4. Prompt Engineering
+    const systemPrompt = `You are a software development workflow planner. Your task is to analyze the user's task description and generate a step-by-step implementation plan.
+
+IMPORTANT: Return ONLY valid JSON. No markdown formatting, no explanations, no additional text.
+
+You must use exactly these node types:
+- 'fileOperation': For creating, modifying, or deleting files
+- 'codeBlock': For adding code to files
+- 'terminalCommand': For running terminal commands
+- 'humanReview': For checkpoints requiring human review
+
+Each node must have:
+- id: Sequential string (e.g., '1', '2', '3')
+- type: One of the four allowed types
+- position: { x: number, y: number } - positions will be automatically calculated
+- data: Object with required fields for each node type
+
+Node data requirements:
+- fileOperation: { operation: 'CREATE'|'MODIFY'|'DELETE', filePath: string, label?: string }
+- codeBlock: { targetFile: string, code: string, label?: string }
+- terminalCommand: { command: string, label?: string }
+- humanReview: { prompt: string, label?: string }
+
+Edges must have:
+- id: Descriptive string (e.g., 'e1-2', 'e2-3')
+- source: Source node id
+- target: Target node id
+- type: 'smoothstep'
+
+Generate 4-8 nodes for a comprehensive plan. Include humanReview nodes at critical checkpoints.
+
+Example JSON structure:
+{
+  "nodes": [
+    {
+      "id": "1",
+      "type": "fileOperation",
+      "position": { "x": 0, "y": 0 },
+      "data": { "label": "Create File", "operation": "CREATE", "filePath": "src/example.ts" }
+    },
+    {
+      "id": "2",
+      "type": "codeBlock",
+      "position": { "x": 0, "y": 0 },
+      "data": { "label": "Add Code", "targetFile": "src/example.ts", "code": "console.log('hello');" }
+    }
+  ],
+  "edges": [
+    { "id": "e1-2", "source": "1", "target": "2", "type": "smoothstep" }
+  ]
+}`;
+
+    // 5. LLM API Call
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4o',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: taskDescription.trim() }
+      ],
+      temperature: 0.7,
+      max_tokens: 2000,
+      response_format: { type: 'json_object' }
+    });
+
+    // 6. Response Parsing and Validation
+    const content = completion.choices[0]?.message?.content;
+    if (!content) {
+      return NextResponse.json(
+        { error: 'No response content from OpenAI' },
+        { status: 500 }
+      );
+    }
+
+    let planData: { nodes: any[]; edges: any[] };
+    try {
+      planData = JSON.parse(content);
+    } catch (error) {
+      return NextResponse.json(
+        { error: 'Failed to parse JSON response from OpenAI' },
+        { status: 500 }
+      );
+    }
+
+    // Validate structure
+    if (!planData.nodes || !Array.isArray(planData.nodes) || !planData.edges || !Array.isArray(planData.edges)) {
+      return NextResponse.json(
+        { error: 'LLM returned invalid plan structure - missing nodes or edges arrays' },
+        { status: 500 }
+      );
+    }
+
+    // Validate each node
+    for (const node of planData.nodes) {
+      if (!node.id || !node.type || !node.position || !node.data) {
+        return NextResponse.json(
+          { error: 'LLM returned invalid plan structure - missing required node fields' },
+          { status: 500 }
+        );
+      }
+      
+      if (!NODE_TYPES.includes(node.type as NodeType)) {
+        return NextResponse.json(
+          { error: `LLM returned invalid node type: ${node.type}` },
+          { status: 500 }
+        );
+      }
+
+      // Validate node-specific data
+      if (node.type === 'fileOperation') {
+        if (!node.data.operation || !['CREATE', 'MODIFY', 'DELETE'].includes(node.data.operation)) {
+          return NextResponse.json(
+            { error: 'Invalid fileOperation node - operation must be CREATE, MODIFY, or DELETE' },
+            { status: 500 }
+          );
+        }
+        if (typeof node.data.filePath !== 'string' || node.data.filePath.trim().length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid fileOperation node - filePath must be a non-empty string' },
+            { status: 500 }
+          );
+        }
+      } else if (node.type === 'codeBlock') {
+        if (typeof node.data.targetFile !== 'string' || node.data.targetFile.trim().length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid codeBlock node - targetFile must be a non-empty string' },
+            { status: 500 }
+          );
+        }
+        if (typeof node.data.code !== 'string' || node.data.code.trim().length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid codeBlock node - code must be a non-empty string' },
+            { status: 500 }
+          );
+        }
+      } else if (node.type === 'terminalCommand') {
+        if (typeof node.data.command !== 'string' || node.data.command.trim().length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid terminalCommand node - command must be a non-empty string' },
+            { status: 500 }
+          );
+        }
+      } else if (node.type === 'humanReview') {
+        if (typeof node.data.prompt !== 'string' || node.data.prompt.trim().length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid humanReview node - prompt must be a non-empty string' },
+            { status: 500 }
+          );
+        }
+      }
+
+      // Validate node position shape
+      if (!node.position || typeof node.position !== 'object' || 
+          typeof node.position.x !== 'number' || !isFinite(node.position.x) ||
+          typeof node.position.y !== 'number' || !isFinite(node.position.y)) {
+        return NextResponse.json(
+          { error: 'Invalid node position - position must be an object with finite numeric x and y' },
+          { status: 500 }
+        );
+      }
+    }
+
+    // Validate each edge
+    for (const edge of planData.edges) {
+      if (!edge.id || !edge.source || !edge.target) {
+        return NextResponse.json(
+          { error: 'LLM returned invalid plan structure - missing required edge fields' },
+          { status: 500 }
+        );
+      }
+      
+      // Set default edge type if missing
+      if (!edge.type) {
+        edge.type = 'smoothstep';
+      }
+    }
+
+    // Apply automatic layout to prevent overlapping nodes
+    const calculatedPositions = calculateNodePositions(planData.nodes, planData.edges);
+    
+    // Update node positions with calculated layout
+    planData.nodes = planData.nodes.map(node => ({
+      ...node,
+      position: calculatedPositions[node.id] || node.position
+    }));
+
+    // 7. Success Response
+    return NextResponse.json(planData, { status: 200 });
+
+  } catch (error) {
+    console.error('Error in generate-plan API:', error);
+    
+    if (error instanceof Error) {
+      // Handle OpenAI API errors
+      if (error.message.includes('API key')) {
+        return NextResponse.json(
+          { error: 'Invalid OpenAI API key' },
+          { status: 500 }
+        );
+      }
+      if (error.message.includes('rate limit')) {
+        return NextResponse.json(
+          { error: 'OpenAI API rate limit exceeded. Please try again later.' },
+          { status: 429 }
+        );
+      }
+    }
+
+    return NextResponse.json(
+      { error: 'Internal server error occurred while generating plan' },
+      { status: 500 }
+    );
+  }
+}
+
+// Optional: Export runtime configuration
+export const runtime = 'nodejs';
+export const maxDuration = 30;
