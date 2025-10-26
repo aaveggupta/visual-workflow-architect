@@ -87,8 +87,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SuccessRe
     // 3. OpenAI Client Initialization
     const openai = new OpenAI({ apiKey });
 
-    // 4. Prompt Engineering
-    const systemPrompt = `You are a software development workflow planner. Your task is to analyze the user's task description and generate a step-by-step implementation plan.
+    // 4. Enhanced Prompt Engineering for Real-World Applications
+    const systemPrompt = `You are an expert software development workflow planner specializing in creating production-ready applications. Your task is to analyze the user's task description and generate a comprehensive, detailed implementation plan that follows industry best practices.
 
 IMPORTANT: Return ONLY valid JSON. No markdown formatting, no explanations, no additional text.
 
@@ -116,7 +116,44 @@ Edges must have:
 - target: Target node id
 - type: 'smoothstep'
 
-Generate 4-8 nodes for a comprehensive plan. Include humanReview nodes at critical checkpoints.
+CRITICAL REQUIREMENTS FOR TODO/TASK MANAGEMENT APPLICATIONS:
+
+1. **Database & Persistence**: Always include database setup (SQLite, PostgreSQL, or MongoDB) - never use in-memory storage for production apps
+2. **Authentication & Security**: Include user authentication, input validation, and security measures
+3. **API Design**: Create RESTful APIs with proper HTTP methods, status codes, and error handling
+4. **Frontend**: Include modern UI components with proper state management
+5. **Testing**: Include unit tests, integration tests, and API testing
+6. **Documentation**: Add README files, API documentation, and code comments
+7. **Environment Configuration**: Include environment variables, configuration files, and deployment considerations
+8. **Error Handling**: Implement comprehensive error handling and logging
+9. **Data Validation**: Include input validation, sanitization, and business logic validation
+10. **Performance**: Consider caching, pagination, and optimization strategies
+
+For Todo/Task Management Apps specifically:
+- Include user registration/login
+- Task CRUD operations with proper validation
+- Categories, tags, priorities, due dates
+- Search and filtering capabilities
+- Task status management (pending, in-progress, completed)
+- User-specific task ownership
+- Bulk operations (mark multiple tasks as complete)
+- Export/import functionality
+- Real-time updates (optional but recommended)
+
+Generate 8-15 nodes for a comprehensive, production-ready plan. Include humanReview nodes at critical checkpoints like:
+- After database setup
+- After authentication implementation
+- After core API completion
+- Before deployment preparation
+
+Always include:
+- Package.json with all necessary dependencies
+- Database schema/migrations
+- Environment configuration
+- Security middleware
+- Error handling
+- Basic tests
+- Documentation
 
 Example JSON structure:
 {
@@ -125,16 +162,16 @@ Example JSON structure:
       "id": "1",
       "type": "fileOperation",
       "position": { "x": 0, "y": 0 },
-      "data": { "label": "Create File", "operation": "CREATE", "filePath": "src/example.ts" }
+      "data": { "label": "Initialize Project", "operation": "CREATE", "filePath": "package.json" }
     },
     {
       "id": "2",
       "type": "codeBlock",
       "position": { "x": 0, "y": 0 },
       "data": { 
-        "label": "Add Code", 
-        "targetFile": "src/example.ts", 
-        "code": "export class ExampleService {\n  private data: string[] = [];\n\n  constructor() {\n    this.initialize();\n  }\n\n  private initialize(): void {\n    this.data = ['item1', 'item2'];\n  }\n\n  public getData(): string[] {\n    return [...this.data];\n  }\n}" 
+        "label": "Package Configuration", 
+        "targetFile": "package.json", 
+        "code": "{\n  \"name\": \"todo-app\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Production-ready todo application\",\n  \"main\": \"src/index.js\",\n  \"scripts\": {\n    \"start\": \"node src/index.js\",\n    \"dev\": \"nodemon src/index.js\",\n    \"test\": \"jest\",\n    \"migrate\": \"node src/database/migrate.js\"\n  },\n  \"dependencies\": {\n    \"express\": \"^4.18.2\",\n    \"sqlite3\": \"^5.1.6\",\n    \"bcryptjs\": \"^2.4.3\",\n    \"jsonwebtoken\": \"^9.0.2\",\n    \"express-validator\": \"^7.0.1\",\n    \"cors\": \"^2.8.5\",\n    \"helmet\": \"^7.1.0\",\n    \"dotenv\": \"^16.3.1\"\n  },\n  \"devDependencies\": {\n    \"nodemon\": \"^3.0.1\",\n    \"jest\": \"^29.7.0\",\n    \"supertest\": \"^6.3.3\"\n  }\n}" 
       }
     }
   ],
@@ -151,7 +188,7 @@ Example JSON structure:
         { role: 'user', content: taskDescription.trim() }
       ],
       temperature: 0.7,
-      max_tokens: 2000,
+      max_tokens: 4000,
       response_format: { type: 'json_object' }
     });
 
