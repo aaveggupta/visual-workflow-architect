@@ -57,26 +57,82 @@ export default function PropertiesPanel() {
   const selectedNode = nodes.find(n => n.selected)
   const selectedEdge = edges.find(e => e.selected)
   
+  // Debug: Log selection changes
+  useEffect(() => {
+    if (selectedNode) {
+      console.log('Node selected:', {
+        id: selectedNode.id,
+        type: selectedNode.type,
+        data: selectedNode.data
+      });
+    }
+  }, [selectedNode])
+  
   // Prioritize node selection over edge selection
   const selectedItem = selectedNode || selectedEdge
 
   // Local state for code textarea with debouncing
   const [codeValue, setCodeValue] = useState('')
+  const [isInitialLoad, setIsInitialLoad] = useState(false)
   const { debouncedValue: debouncedCodeValue, isDebouncing } = useDebounce(codeValue, 400)
 
   // Update code value when selected node changes
   useEffect(() => {
     if (selectedNode && isCodeBlockNode(selectedNode)) {
-      setCodeValue(selectedNode.data.code || '')
+      // More robust code extraction with debugging
+      const nodeCode = selectedNode.data.code;
+      console.log('PropertiesPanel: Loading code for node', {
+        nodeId: selectedNode.id,
+        hasCode: !!nodeCode,
+        codeType: typeof nodeCode,
+        codeLength: nodeCode?.length,
+        codePreview: nodeCode?.substring(0, 100)
+      });
+      
+      // Ensure we have a valid string value
+      const safeCode = typeof nodeCode === 'string' && nodeCode !== 'No code provided' 
+        ? nodeCode 
+        : '';
+      
+      setIsInitialLoad(true);
+      setCodeValue(safeCode);
+      
+      // Reset initial load flag after a short delay
+      setTimeout(() => setIsInitialLoad(false), 100);
+    } else if (!selectedNode) {
+      // Clear code when no node is selected
+      setCodeValue('');
+      setIsInitialLoad(false);
     }
   }, [selectedNode])
 
   // Update store when debounced code value changes
   useEffect(() => {
-    if (selectedNode && isCodeBlockNode(selectedNode) && debouncedCodeValue !== selectedNode.data.code) {
-      updateNode(selectedNode.id, { code: debouncedCodeValue })
-    }
-  }, [debouncedCodeValue, selectedNode, updateNode])
+    // TEMPORARILY DISABLED TO DEBUG CODE CLEARING ISSUE
+    console.log('PropertiesPanel: Debounced update effect triggered:', {
+      hasSelectedNode: !!selectedNode,
+      isCodeBlock: selectedNode ? isCodeBlockNode(selectedNode) : false,
+      debouncedValue: debouncedCodeValue,
+      currentCode: selectedNode?.data?.code,
+      isInitialLoad,
+      valuesMatch: debouncedCodeValue === selectedNode?.data?.code
+    });
+    
+    // if (selectedNode && isCodeBlockNode(selectedNode) && debouncedCodeValue !== selectedNode.data.code && !isInitialLoad) {
+    //   console.log('PropertiesPanel: Updating node with code:', {
+    //     nodeId: selectedNode.id,
+    //     debouncedValue: debouncedCodeValue,
+    //     currentCode: selectedNode.data.code,
+    //     debouncedLength: debouncedCodeValue.length,
+    //     currentLength: selectedNode.data.code?.length,
+    //     isInitialLoad
+    //   });
+      
+    //   updateNode(selectedNode.id, { code: debouncedCodeValue })
+    // } else if (isInitialLoad) {
+    //   console.log('PropertiesPanel: Skipping update during initial load');
+    // }
+  }, [debouncedCodeValue, selectedNode, updateNode, isInitialLoad])
 
   // Handle code textarea change
   const handleCodeChange = useCallback((value: string) => {
@@ -190,6 +246,22 @@ export default function PropertiesPanel() {
       <div className="mb-4">
         <NodeTypeBadge nodeType={node.type || 'default'} />
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">ID: {node.id}</p>
+        {/* Debug info for code blocks */}
+        {isCodeBlockNode(node) && (
+          <div className="mt-2 p-2 bg-gray-100 dark:bg-gray-800 rounded text-xs">
+            <p className="text-gray-600 dark:text-gray-400">
+              Debug: Code length: {node.data.code?.length || 0} chars
+            </p>
+            <p className="text-gray-600 dark:text-gray-400">
+              Code type: {typeof node.data.code}
+            </p>
+            {node.data.code && (
+              <p className="text-gray-600 dark:text-gray-400">
+                Preview: {node.data.code.substring(0, 50)}...
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Common Label Field */}
@@ -314,20 +386,37 @@ export default function PropertiesPanel() {
               rows={15}
               value={codeValue}
               onChange={(e) => handleCodeChange(e.target.value)}
-              placeholder="// Enter your code here"
+              placeholder={codeValue ? "// Code loaded from AI generation" : "// Enter your code here"}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 hover:border-blue-400 dark:hover:border-blue-500 bg-gray-800 text-gray-100 font-mono resize-vertical"
             />
             <div className="flex justify-between items-center mt-1">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 {codeValue.split('\n').length} lines, {codeValue.length} characters
               </p>
-              <button
-                onClick={() => navigator.clipboard.writeText(codeValue)}
-                className="text-xs px-2 py-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded transition-colors"
-                title="Copy code to clipboard"
-              >
-                Copy Code
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    console.log('Manual refresh - current node data:', selectedNode?.data);
+                    console.log('Manual refresh - codeValue:', codeValue);
+                    if (selectedNode && isCodeBlockNode(selectedNode)) {
+                      const nodeCode = selectedNode.data.code;
+                      console.log('Manual refresh - node code:', nodeCode);
+                      setCodeValue(nodeCode || '');
+                    }
+                  }}
+                  className="text-xs px-2 py-1 bg-blue-100 dark:bg-blue-700 hover:bg-blue-200 dark:hover:bg-blue-600 rounded transition-colors"
+                  title="Refresh code from node data"
+                >
+                  Refresh
+                </button>
+                <button
+                  onClick={() => navigator.clipboard.writeText(codeValue)}
+                  className="text-xs px-2 py-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded transition-colors"
+                  title="Copy code to clipboard"
+                >
+                  Copy Code
+                </button>
+              </div>
             </div>
           </div>
         </>

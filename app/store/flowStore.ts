@@ -224,7 +224,21 @@ export const useFlowStore = create<FlowState>()(
       setConsoleHeight: (height) => set({ consoleHeight: Math.max(128, Math.min(640, height)) }), // Min 128px (h-32), Max 640px (h-80)
 
       // Actions
-      setNodes: (nodes) => set({ nodes }),
+      setNodes: (nodes) => {
+        console.log('Store: Setting nodes:', nodes);
+        nodes.forEach(node => {
+          if (node.type === 'codeBlock') {
+            const codeData = node.data as CodeBlockData;
+            console.log('Store: CodeBlock node data:', {
+              id: node.id,
+              code: codeData.code,
+              codeLength: codeData.code?.length,
+              codeType: typeof codeData.code
+            });
+          }
+        });
+        set({ nodes });
+      },
       
       setEdges: (edges) => set({ edges }),
       
@@ -328,6 +342,7 @@ export const useFlowStore = create<FlowState>()(
       },
       
       updateNode: (id, data) => {
+        console.log('Store: updateNode called:', { id, data });
         set((state) => ({
           nodes: state.nodes.map((node) => {
             if (node.id === id) {
@@ -341,6 +356,13 @@ export const useFlowStore = create<FlowState>()(
                   break;
                 case 'codeBlock':
                   mergedData = { ...currentNode.data, ...data } as CodeBlockData;
+                  console.log('Store: CodeBlock update:', {
+                    nodeId: id,
+                    originalCode: currentNode.data.code,
+                    newData: data,
+                    mergedCode: mergedData.code,
+                    codeLength: mergedData.code?.length
+                  });
                   break;
                 case 'terminalCommand':
                   mergedData = { ...currentNode.data, ...data } as TerminalCommandData;

@@ -40,7 +40,102 @@ const nodeTypes: NodeTypes = {
   humanReview: HumanReviewNode,
 };
 
+// Screen states
+type ScreenState = 'prompt' | 'loading' | 'planner';
+
+function PromptScreen({ onGenerate }: { onGenerate: (task: string) => void }) {
+  const [taskDescription, setTaskDescription] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = () => {
+    if (!taskDescription.trim()) {
+      setError('Please enter a task description');
+      return;
+    }
+    onGenerate(taskDescription.trim());
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
+      <div className="max-w-2xl w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 space-y-6">
+        <div className="text-center space-y-2">
+          <h1 className="text-4xl font-bold text-gray-900 dark:text-white">
+            Visual Workflow Architect
+          </h1>
+          <p className="text-gray-600 dark:text-gray-400">
+            Transform your coding tasks into visual workflow diagrams
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          <label htmlFor="task-description" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Describe your coding task
+          </label>
+          <textarea
+            id="task-description"
+            placeholder="e.g., Create a React app with authentication and API integration"
+            value={taskDescription}
+            onChange={(e) => {
+              setTaskDescription(e.target.value);
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                handleSubmit();
+              }
+            }}
+            className="w-full h-48 p-4 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none transition-colors"
+          />
+          
+          {error && (
+            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 p-3 rounded-lg text-sm">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={handleSubmit}
+          className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+        >
+          Generate Workflow
+        </button>
+
+        <p className="text-xs text-center text-gray-500 dark:text-gray-400">
+          Press Cmd/Ctrl + Enter to submit
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+      <div className="text-center space-y-6">
+        <div className="animate-spin w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full mx-auto"></div>
+        <div className="space-y-2">
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white">
+            Generating Workflow
+          </h2>
+          <p className="text-gray-600 dark:text-gray-400">
+            Creating your visual workflow from the task description...
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+          <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+          <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+          <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function WorkflowArchitectInner() {
+  // Screen state management
+  const [screen, setScreen] = useState<ScreenState>('prompt');
+  
   const nodes = useFlowStore((s) => s.nodes);
   const edges = useFlowStore((s) => s.edges);
   const { setNodes, setEdges, onNodesChange, onEdgesChange, onConnect, addNode, autoLayout } = useFlowStore((s) => ({ 
@@ -116,10 +211,6 @@ function WorkflowArchitectInner() {
     localStorage.setItem('consoleHeight', String(consoleHeight));
   }, [consoleHeight]);
   
-  // State variables for form handling
-  const [taskDescription, setTaskDescription] = useState<string>('');
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
   const [isResizing, setIsResizing] = useState<boolean>(false);
 
   // Get React Flow utilities
@@ -149,18 +240,10 @@ function WorkflowArchitectInner() {
     document.addEventListener('mouseup', handleMouseUp);
   }, [consoleHeight, setConsoleHeight]);
   
-  // API call handler
-  const handleGeneratePlan = useCallback(async () => {
-    // Clear any existing error state
-    setError(null);
-    
-    // Validate input
-    if (!taskDescription.trim()) {
-      setError('Please enter a task description');
-      return;
-    }
-    
-    setIsGenerating(true);
+  // API call handler - called from PromptScreen
+  const handleGeneratePlan = useCallback(async (taskDescription: string) => {
+    // Show loading screen
+    setScreen('loading');
     
     try {
       const response = await fetch('/api/generate-plan', {
@@ -168,7 +251,7 @@ function WorkflowArchitectInner() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ taskDescription: taskDescription.trim() }),
+        body: JSON.stringify({ taskDescription }),
       });
       
       if (!response.ok) {
@@ -183,6 +266,20 @@ function WorkflowArchitectInner() {
         throw new Error('Invalid response format from server');
       }
       
+      // Debug: Log the generated nodes to see their structure
+      console.log('Generated nodes:', data.nodes);
+      data.nodes.forEach((node: Node<NodeData>) => {
+        if (node.type === 'codeBlock') {
+          const codeData = node.data as CodeBlockData;
+          console.log('CodeBlock node:', {
+            id: node.id,
+            hasCode: !!codeData.code,
+            codeLength: codeData.code?.length,
+            codePreview: codeData.code?.substring(0, 100)
+          });
+        }
+      });
+      
       // Update the canvas with new nodes and edges
       setNodes(data.nodes);
       setEdges(data.edges);
@@ -190,17 +287,17 @@ function WorkflowArchitectInner() {
       // Clear temporal history after generating a new plan to avoid cross-plan undo
       useFlowStore.temporal.getState().clear();
       
-      // Clear the textarea after successful generation
-      setTaskDescription('');
+      // Show planner screen
+      setScreen('planner');
       
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unexpected error occurred';
-      setError(errorMessage);
       console.error('Error generating plan:', err);
-    } finally {
-      setIsGenerating(false);
+      // Show error and return to prompt screen
+      alert(`Error: ${errorMessage}`);
+      setScreen('prompt');
     }
-  }, [taskDescription, setNodes, setEdges]);
+  }, [setNodes, setEdges]);
 
   // Drag and drop handlers
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -417,155 +514,102 @@ function WorkflowArchitectInner() {
     executeNodes();
   }, [executionStatus, isPausedForReview, executionQueue, nodes, pauseExecution, addExecutionLog, setCurrentExecutingNode]);
 
+  // Handle different screen states
+  if (screen === 'prompt') {
+    return <PromptScreen onGenerate={handleGeneratePlan} />;
+  }
+
+  if (screen === 'loading') {
+    return <LoadingScreen />;
+  }
+
+  // Planner screen - full screen with header
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Loading Overlay for API Generation */}
-      {isGenerating && (
-        <div className="fixed inset-0 bg-black/50 dark:bg-black/70 z-50 flex items-center justify-center">
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-8 text-center space-y-4">
-            <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full mx-auto"></div>
-            <div className="text-lg font-medium text-gray-900 dark:text-white animate-pulse">
-              Generating workflow plan...
-            </div>
-            <div className="text-sm text-gray-600 dark:text-gray-400">
-              This may take a few moments
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Header Section */}
-      <header className="border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-        <div className="max-w-7xl mx-auto p-6">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-            Visual Workflow Architect
-          </h1>
-          <div className="space-y-4">
-            <label htmlFor="task-description" className="sr-only">
-              Task description
-            </label>
-            <textarea
-              id="task-description"
-              placeholder="Describe your coding task here..."
-              value={taskDescription}
-              onChange={(e) => setTaskDescription(e.target.value)}
-              disabled={isGenerating}
-              className="w-full h-32 p-4 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y transition-colors focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-            />
-            <div className="flex gap-2 flex-wrap">
-              <button 
-                onClick={handleGeneratePlan}
-                disabled={isGenerating}
-                className="primary-button focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isGenerating ? 'Generating...' : 'Generate Plan'}
-              </button>
-              
-              {/* Undo/Redo Controls */}
-              <button
-                onClick={() => undo()}
-                disabled={!canUndo || isGenerating || executionStatus !== 'idle'}
-                className="px-4 py-3 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                title="Undo (Ctrl/Cmd+Z)"
-                aria-label="Undo last action"
-              >
-                <span aria-hidden="true">↶</span>
-                <span>Undo</span>
-              </button>
-              
-              <button
-                onClick={() => redo()}
-                disabled={!canRedo || isGenerating || executionStatus !== 'idle'}
-                className="px-4 py-3 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                title="Redo (Ctrl/Cmd+Shift+Z)"
-                aria-label="Redo last undone action"
-              >
-                <span aria-hidden="true">↷</span>
-                <span>Redo</span>
-              </button>
-              
-              {/* Auto Layout Button */}
-              <button
-                onClick={autoLayout}
-                disabled={isGenerating || nodes.length === 0}
-                className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                title="Automatically arrange nodes to prevent overlapping"
-                aria-label="Auto layout nodes"
-              >
-                <span aria-hidden="true">📐</span>
-                <span>Auto Layout</span>
-              </button>
-              
-              {/* Simulate Execution Button */}
-              <button
-                onClick={startExecution}
-                disabled={executionStatus === 'running' || executionStatus === 'paused' || isGenerating || nodes.length === 0}
-                className="px-4 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                title="Run execution simulation"
-                aria-label="Simulate execution"
-              >
-                {executionStatus === 'running' ? (
-                  <>
-                    <span aria-hidden="true" className="animate-pulse">▶</span>
-                    <span>Running ({executionIndex + 1}/{executionQueue.length} nodes)</span>
-                  </>
-                ) : (
-                  <>
-                    <span aria-hidden="true">▶</span>
-                    <span>Simulate Execution</span>
-                  </>
-                )}
-              </button>
-              
-              {/* Stop Execution Button */}
-              {(executionStatus === 'running' || executionStatus === 'paused') && (
-                <button
-                  onClick={stopExecution}
-                  className="px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-red-500 flex items-center gap-2"
-                  title="Stop execution"
-                  aria-label="Stop execution"
-                >
-                  <span aria-hidden="true">■</span>
-                  <span>Stop</span>
-                </button>
-              )}
-            </div>
+      <header className="border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 flex-shrink-0">
+        <div className="max-w-full px-6 py-4">
+          <div className="flex items-center justify-between mb-4">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+              Visual Workflow Architect
+            </h1>
+            <button
+              onClick={() => setScreen('prompt')}
+              className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+              title="Start a new workflow"
+            >
+              New Workflow
+            </button>
+          </div>
+          
+          <div className="flex gap-2 flex-wrap">
+            {/* Undo/Redo Controls */}
+            <button
+              onClick={() => undo()}
+              disabled={!canUndo || executionStatus !== 'idle'}
+              className="px-4 py-3 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              title="Undo (Ctrl/Cmd+Z)"
+              aria-label="Undo last action"
+            >
+              <span aria-hidden="true">↶</span>
+              <span>Undo</span>
+            </button>
             
-            {/* Error Display */}
-            {error && (
-              <div 
-                className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 p-3 mt-3 rounded-lg text-sm animate-slide-down"
-                role="alert"
-                aria-live="polite"
+            <button
+              onClick={() => redo()}
+              disabled={!canRedo || executionStatus !== 'idle'}
+              className="px-4 py-3 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              title="Redo (Ctrl/Cmd+Shift+Z)"
+              aria-label="Redo last undone action"
+            >
+              <span aria-hidden="true">↷</span>
+              <span>Redo</span>
+            </button>
+            
+            {/* Auto Layout Button */}
+            <button
+              onClick={autoLayout}
+              disabled={nodes.length === 0}
+              className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              title="Automatically arrange nodes to prevent overlapping"
+              aria-label="Auto layout nodes"
+            >
+              <span aria-hidden="true">📐</span>
+              <span>Auto Layout</span>
+            </button>
+            
+            {/* Simulate Execution Button */}
+            <button
+              onClick={startExecution}
+              disabled={executionStatus === 'running' || executionStatus === 'paused' || nodes.length === 0}
+              className="px-4 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              title="Run execution simulation"
+              aria-label="Simulate execution"
+            >
+              {executionStatus === 'running' ? (
+                <>
+                  <span aria-hidden="true" className="animate-pulse">▶</span>
+                  <span>Running ({executionIndex + 1}/{executionQueue.length} nodes)</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">▶</span>
+                  <span>Simulate Execution</span>
+                </>
+              )}
+            </button>
+            
+            {/* Stop Execution Button */}
+            {(executionStatus === 'running' || executionStatus === 'paused') && (
+              <button
+                onClick={stopExecution}
+                className="px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-red-500 flex items-center gap-2"
+                title="Stop execution"
+                aria-label="Stop execution"
               >
-                <div className="flex justify-between items-start">
-                  <div className="flex items-start gap-2">
-                    <span className="text-red-600 dark:text-red-400" aria-hidden="true">⚠️</span>
-                    <div>
-                      <div className="font-medium">Error</div>
-                      <div>{error}</div>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    {error && (
-                      <button
-                        onClick={handleGeneratePlan}
-                        className="text-xs px-2 py-1 bg-red-100 dark:bg-red-800 hover:bg-red-200 dark:hover:bg-red-700 rounded transition-colors"
-                        aria-label="Retry generation"
-                      >
-                        Retry
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setError(null)}
-                      className="text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
-                      aria-label="Dismiss error"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              </div>
+                <span aria-hidden="true">■</span>
+                <span>Stop</span>
+              </button>
             )}
           </div>
         </div>
@@ -581,7 +625,7 @@ function WorkflowArchitectInner() {
         {/* Canvas Area - Center */}
         <section className="flex-1 bg-white dark:bg-gray-900 p-6 min-w-0 relative">
           {/* Empty State Overlay */}
-          {nodes.length === 0 && !isGenerating && (
+          {nodes.length === 0 && (
             <div className="absolute inset-6 flex items-center justify-center pointer-events-none z-10">
               <div className="text-center space-y-4 animate-fade-in">
                 <div className="text-6xl">🎨</div>
@@ -590,8 +634,7 @@ function WorkflowArchitectInner() {
                     No Workflow Yet
                   </h2>
                   <div className="text-gray-600 dark:text-gray-400 space-y-1">
-                    <p>Enter a task description above and click &apos;Generate Plan&apos;</p>
-                    <p>Or drag nodes from the palette to build manually</p>
+                    <p>Drag nodes from the palette to build your workflow</p>
                   </div>
                 </div>
               </div>
@@ -677,7 +720,7 @@ function WorkflowArchitectInner() {
 
         {/* Properties Panel - Right Sidebar */}
         <aside className="w-56 md:w-64 lg:w-72 transition-all duration-200 overflow-y-auto panel-container border-l border-gray-200 dark:border-gray-700">
-          <PropertiesPanel />
+          <PropertiesPanel key={`properties-${nodes.length}-${nodes.map(n => n.id).join('-')}`} />
         </aside>
       </main>
 

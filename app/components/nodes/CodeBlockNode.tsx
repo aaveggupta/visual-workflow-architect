@@ -8,30 +8,19 @@ export interface CodeBlockData extends Record<string, unknown> {
 }
 
 const CodeBlockNode: React.FC<NodeProps<Node<CodeBlockData & { executing?: boolean; paused?: boolean }>>> = ({ data, selected }) => {
-  // Store original data as fallback
-  const originalData = React.useRef<CodeBlockData | null>(null);
-  
   // Debug logging to track data changes
   console.log('CodeBlockNode render:', { 
     data, 
     selected, 
     codeLength: data?.code?.length,
-    hasOriginalData: !!originalData.current,
-    originalCodeLength: originalData.current?.code?.length
+    codeType: typeof data?.code,
+    codePreview: data?.code?.substring(0, 100)
   });
   
-  // Update ref when we have valid data
-  if (data?.code && typeof data.code === 'string' && data.code !== 'No code provided') {
-    originalData.current = data as CodeBlockData;
-  }
-  
-  // Use current data or fallback to original
-  const safeData = data?.code && data.code !== 'No code provided' ? data : originalData.current;
-  
-  // More robust data extraction with fallbacks
-  const code = safeData?.code || 'No code provided';
-  const targetFile = safeData?.targetFile || 'No target file specified';
-  const label = safeData?.label || 'Code Block';
+  // Use current data directly - no fallback logic
+  const code = data?.code || 'No code provided';
+  const targetFile = data?.targetFile || 'No target file specified';
+  const label = data?.label || 'Code Block';
   const isExecuting = Boolean(data?.executing);
   const isPaused = Boolean(data?.paused);
   

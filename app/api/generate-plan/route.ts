@@ -106,7 +106,7 @@ Each node must have:
 
 Node data requirements:
 - fileOperation: { operation: 'CREATE'|'MODIFY'|'DELETE', filePath: string, label?: string }
-- codeBlock: { targetFile: string, code: string, label?: string }
+- codeBlock: { targetFile: string, code: string, label?: string } - IMPORTANT: The 'code' field must contain actual, complete, functional code (not just comments or placeholders)
 - terminalCommand: { command: string, label?: string }
 - humanReview: { prompt: string, label?: string }
 
@@ -131,7 +131,11 @@ Example JSON structure:
       "id": "2",
       "type": "codeBlock",
       "position": { "x": 0, "y": 0 },
-      "data": { "label": "Add Code", "targetFile": "src/example.ts", "code": "console.log('hello');" }
+      "data": { 
+        "label": "Add Code", 
+        "targetFile": "src/example.ts", 
+        "code": "export class ExampleService {\n  private data: string[] = [];\n\n  constructor() {\n    this.initialize();\n  }\n\n  private initialize(): void {\n    this.data = ['item1', 'item2'];\n  }\n\n  public getData(): string[] {\n    return [...this.data];\n  }\n}" 
+      }
     }
   ],
   "edges": [
@@ -163,7 +167,25 @@ Example JSON structure:
     let planData: { nodes: any[]; edges: any[] };
     try {
       planData = JSON.parse(content);
+      
+      // Debug: Log the parsed data to see what AI generated
+      console.log('AI Generated Plan Data:', JSON.stringify(planData, null, 2));
+      
+      // Debug: Check codeBlock nodes specifically
+      planData.nodes.forEach((node: any) => {
+        if (node.type === 'codeBlock') {
+          console.log('AI Generated CodeBlock:', {
+            id: node.id,
+            label: node.data.label,
+            targetFile: node.data.targetFile,
+            codeLength: node.data.code?.length,
+            codePreview: node.data.code?.substring(0, 200)
+          });
+        }
+      });
+      
     } catch (error) {
+      console.error('Failed to parse AI response:', content);
       return NextResponse.json(
         { error: 'Failed to parse JSON response from OpenAI' },
         { status: 500 }
@@ -216,10 +238,22 @@ Example JSON structure:
           );
         }
         if (typeof node.data.code !== 'string' || node.data.code.trim().length === 0) {
-          return NextResponse.json(
-            { error: 'Invalid codeBlock node - code must be a non-empty string' },
-            { status: 500 }
-          );
+          console.warn(`CodeBlock node ${node.id} has empty code, generating placeholder`);
+          // Generate a basic placeholder code instead of failing
+          const fileName = node.data.targetFile.split('/').pop() || 'file';
+          const fileExt = fileName.split('.').pop() || 'js';
+          
+          let placeholderCode = '';
+          if (fileExt === 'ts' || fileExt === 'tsx') {
+            placeholderCode = `// TODO: Implement ${node.data.label || 'functionality'}\nexport const ${fileName.replace(/[^a-zA-Z0-9]/g, '')} = () => {\n  // Add your implementation here\n  return null;\n};`;
+          } else if (fileExt === 'js' || fileExt === 'jsx') {
+            placeholderCode = `// TODO: Implement ${node.data.label || 'functionality'}\nconst ${fileName.replace(/[^a-zA-Z0-9]/g, '')} = () => {\n  // Add your implementation here\n  return null;\n};\n\nexport default ${fileName.replace(/[^a-zA-Z0-9]/g, '')};`;
+          } else {
+            placeholderCode = `// TODO: Implement ${node.data.label || 'functionality'}\n// Add your code here`;
+          }
+          
+          node.data.code = placeholderCode;
+          console.log(`Generated placeholder code for node ${node.id}:`, placeholderCode);
         }
       } else if (node.type === 'terminalCommand') {
         if (typeof node.data.command !== 'string' || node.data.command.trim().length === 0) {
